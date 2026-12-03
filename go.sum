@@ -10,8 +10,10 @@ github.com/llgcode/ps v0.0.0-20210114104736-f4b0c5d1e02e h1:ZAvbj5hI/G/EbAYAcj4y
 github.com/llgcode/ps v0.0.0-20210114104736-f4b0c5d1e02e/go.mod h1:1l8ky+Ew27CMX29uG+a2hNOKpeNYEQjjtiALiBlFQbY=
 github.com/sixnineone/meui v0.5.6 h1:CARYnBU+Clc3TLOfcs7VYDDGRnJyJYFxSrwvRReZ9Js=
 github.com/sixnineone/meui v0.5.6/go.mod h1:00oKED0PHhWoTp722r3k71ULWk2L5u1RKP0l6DLCxZ4=
-github.com/sixnineone/meui-gl v0.3.7 h1:NaW0ETpSPqYsdWSLeLY2/ALicn6mjzMqtGdbMYybqGg=
-github.com/sixnineone/meui-gl v0.3.7/go.mod h1:9/fKJK+RaC/VablRIY3t/B2o1A/zwgL1mTvUyS9KSIk=
+github.com/sixnineone/meui-gl v0.3.8 h1:sf9klgUOQ7JdRzJswdubNu6YKkFjdkvjgGqHrsMZQ+g=
+github.com/sixnineone/meui-gl v0.3.8/go.mod h1:2V80UcmX22k4G4mxOfnF+ZdpJfPPbmq+X5YiZnIampo=
+github.com/sixnineone/meui-render v0.1.0 h1:ZkpLbv4pcvtTZ7g8H+kiTLK3nZUEtinQdV+xZwAs9n0=
+github.com/sixnineone/meui-render v0.1.0/go.mod h1:o4iQ7WS//u7MUDkOEebbNqjC/9rh0pcbnrl5qwv0L90=
 github.com/sixnineone/mobilegles v0.1.2 h1:kBqwi1bXDovXGMWQqsSTFJM2ezwHiD1vR20y2awvhrg=
 github.com/sixnineone/mobilegles v0.1.2/go.mod h1:PWu/llyrsJk1UbvUY0PUnOEv8MiaAb9gFsJjYU+ujBo=
 golang.org/x/image v0.41.0 h1:8wS72eGJMJaBxK6okTzd4WaXumUlTVlb753MlsSvTCo=
