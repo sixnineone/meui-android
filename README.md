@@ -1,6 +1,6 @@
 # meui-android
 
-Android platform code for MeUI, separated from the SDL/OpenGL adapter.
+Android platform code for MeUI, separate from the SDL/OpenGL adapter.
 
 ```text
 java/dev/meui/platform/
@@ -9,9 +9,13 @@ java/dev/meui/platform/
 └── MeuiLocationService.java
 ```
 
-The package is still `dev.meui.platform` during the migration; the
-rename to `dev.meui.platform` is a follow-up because it changes the exported JNI
-symbols in `meui-gl`.
+The Java package is `dev.meui.platform`; the JNI symbols are exported by
+`meui-gl`. The module owns the Android host surface plus the Go/JNI services
+used by `meui-mobile`: lifecycle, permissions, connectivity, share,
+notifications, location, file access, secure storage, sensors, haptics and
+media/camera.
 
 `meui apk` (from `meui-cli`) locates this module through the project's `go.mod`
 and compiles every `.java` file under `java/`.
+
+Current release: v0.1.12.
