@@ -41,12 +41,13 @@ import (
 type androidAccessibility struct{}
 
 type a11yBroker struct {
-	mu   sync.Mutex
-	subs map[int]func(string)
-	next int
+	mu      sync.Mutex
+	subs    map[int]func(string)
+	actions map[int]func(string, platform.AccessibilityAction)
+	next    int
 }
 
-var androidA11y = &a11yBroker{subs: map[int]func(string){}}
+var androidA11y = &a11yBroker{subs: map[int]func(string){}, actions: map[int]func(string, platform.AccessibilityAction){}}
 
 func (b *a11yBroker) OnAction(fn func(string)) func() {
 	if fn == nil {
@@ -76,6 +77,34 @@ func (b *a11yBroker) deliver(id string) {
 	}
 }
 
+func (b *a11yBroker) OnAction(action func(string, platform.AccessibilityAction)) func() {
+	if action == nil {
+		return func() {}
+	}
+	b.mu.Lock()
+	id := b.next
+	b.next++
+	b.actions[id] = action
+	b.mu.Unlock()
+	return func() {
+		b.mu.Lock()
+		delete(b.actions, id)
+		b.mu.Unlock()
+	}
+}
+
+func (b *a11yBroker) deliverAction(id string, action platform.AccessibilityAction) {
+	b.mu.Lock()
+	subs := make([]func(string, platform.AccessibilityAction), 0, len(b.actions))
+	for _, fn := range b.actions {
+		subs = append(subs, fn)
+	}
+	b.mu.Unlock()
+	for _, fn := range subs {
+		fn(id, action)
+	}
+}
+
 func (androidAccessibility) Enabled() bool { return jniBool(callBool("accessibilityEnabled")) }
 
 func (androidAccessibility) Announce(message string) error {
@@ -98,8 +127,12 @@ func (androidAccessibility) SetNodes(nodes []platform.AccessibilityNode) error {
 
 func (androidAccessibility) OnAction(fn func(string)) func() { return androidA11y.OnAction(fn) }
 
+func (androidAccessibility) OnAccessibilityAction(fn func(string, platform.AccessibilityAction)) func() {
+	return androidA11y.OnAction(fn)
+}
+
 //export Java_dev_meui_platform_MeuiActivity_nativeAccessibilityAction
-func Java_dev_meui_platform_MeuiActivity_nativeAccessibilityAction(env *C.JNIEnv, clazz C.jclass, id C.jstring) {
+func Java_dev_meui_platform_MeuiActivity_nativeAccessibilityAction(env *C.JNIEnv, clazz C.jclass, id C.jstring, actionName C.jstring) {
 	if id == 0 {
 		return
 	}
@@ -109,7 +142,19 @@ func Java_dev_meui_platform_MeuiActivity_nativeAccessibilityAction(env *C.JNIEnv
 	}
 	s := C.GoString(p)
 	C.free(unsafe.Pointer(p))
-	platform.InvokeTask(func() { androidA11y.deliver(s) })
+	action := platform.AccessibilityActivate
+	if actionName != 0 {
+		if ap := C.meui_a11y_jstring_dup(env, actionName); ap != nil {
+			switch C.GoString(ap) {
+			case "focus":
+				action = platform.AccessibilityFocus
+			case "scroll":
+				action = platform.AccessibilityScroll
+			}
+			C.free(unsafe.Pointer(ap))
+		}
+	}
+	platform.InvokeTask(func() { androidA11y.deliver(s); androidA11y.deliverAction(s, action) })
 }
 
 func (a *App) Accessibility() (platform.Accessibility, bool) { return androidAccessibility{}, true }

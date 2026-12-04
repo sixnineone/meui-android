@@ -534,7 +534,7 @@ public class MeuiActivity extends SDLActivity {
     private static android.view.View sA11yHost;
     private static android.view.accessibility.AccessibilityNodeProvider sA11yProvider;
 
-    private static native void nativeAccessibilityAction(String id);
+    private static native void nativeAccessibilityAction(String id, String action);
 
     private static void installAccessibilityProvider(final Activity a) {
         if (sA11yProvider != null) return;
@@ -603,12 +603,23 @@ public class MeuiActivity extends SDLActivity {
 
             @Override
             public boolean performAction(int virtualViewId, int action, android.os.Bundle arguments) {
-                if (action != android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK) return false;
+                String actionName;
+                if (action == android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK) {
+                    actionName = "activate";
+                } else if (action == android.view.accessibility.AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS) {
+                    actionName = "focus";
+                } else if (action == android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+                        || action == android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD) {
+                    actionName = "scroll";
+                } else {
+                    return false;
+                }
                 synchronized (sA11yNodes) {
                     if (virtualViewId < 0 || virtualViewId >= sA11yNodes.size()) return false;
                     A11yNode n = sA11yNodes.get(virtualViewId);
-                    if (!n.clickable) return false;
-                    nativeAccessibilityAction(n.id);
+                    if (actionName.equals("activate") && !n.clickable
+                            && (n.actions == null || !n.actions.contains("activate"))) return false;
+                    nativeAccessibilityAction(n.id, actionName);
                     return true;
                 }
             }
