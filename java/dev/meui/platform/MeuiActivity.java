@@ -523,9 +523,10 @@ public class MeuiActivity extends SDLActivity {
     // --- accessibility ----------------------------------------------------
 
     private static final class A11yNode {
-        String id, label, role;
+        String id, label, role, value, hint, actions;
         int x, y, w, h;
-        boolean clickable;
+        boolean clickable, disabled, focused, selected;
+        int checked, expanded;
     }
 
     private static final java.util.List<A11yNode> sA11yNodes =
@@ -561,11 +562,20 @@ public class MeuiActivity extends SDLActivity {
                     info.setPackageName(a.getPackageName());
                     info.setClassName("button".equals(n.role)
                             ? "android.widget.Button" : "android.view.View");
-                    info.setText(n.label);
+                    info.setText(n.value.isEmpty() ? n.label : n.value);
                     info.setContentDescription(n.label);
-                    info.setEnabled(true);
+                    info.setEnabled(!n.disabled);
                     info.setFocusable(true);
+                    info.setFocused(n.focused);
+                    info.setSelected(n.selected);
                     info.setVisibleToUser(true);
+                    if (n.checked != 0) {
+                        info.setCheckable(true);
+                        info.setChecked(n.checked == 1);
+                    }
+                    if (n.expanded != 0) {
+                        info.setExpanded(n.expanded == 1);
+                    }
                     int[] loc = new int[2];
                     sA11yHost.getLocationOnScreen(loc);
                     float density = a.getResources().getDisplayMetrics().density;
@@ -575,9 +585,17 @@ public class MeuiActivity extends SDLActivity {
                             loc[0] + Math.round((n.x + n.w) * density),
                             loc[1] + Math.round((n.y + n.h) * density));
                     info.setBoundsInScreen(r);
-                    if (n.clickable) {
+                    boolean activate = n.clickable || (n.actions != null && n.actions.contains("activate"));
+                    if (activate) {
                         info.setClickable(true);
                         info.addAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK);
+                    }
+                    if (n.actions != null && n.actions.contains("focus")) {
+                        info.addAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS);
+                    }
+                    if (n.actions != null && n.actions.contains("scroll")) {
+                        info.addAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);
+                        info.addAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD);
                     }
                     return info;
                 }
@@ -607,8 +625,9 @@ public class MeuiActivity extends SDLActivity {
 
     /**
      * Replace the virtual tree. The wire format is one node per line:
-     * id	label	role	x	y	w	h	clickable. Tabs/newlines in labels are
-     * flattened by the Go side.
+     * id label role x y w h clickable value hint disabled focused selected
+     * checked expanded actions. Tabs/newlines in strings are flattened by the
+     * Go side.
      */
     public static boolean setAccessibilityNodes(String data) {
         Activity a = mSingleton;
@@ -629,6 +648,16 @@ public class MeuiActivity extends SDLActivity {
                 n.w = parseInt(f[5]);
                 n.h = parseInt(f[6]);
                 n.clickable = "1".equals(f[7]);
+                if (f.length >= 16) {
+                    n.value = f[8];
+                    n.hint = f[9];
+                    n.disabled = "1".equals(f[10]);
+                    n.focused = "1".equals(f[11]);
+                    n.selected = "1".equals(f[12]);
+                    n.checked = parseInt(f[13]);
+                    n.expanded = parseInt(f[14]);
+                    n.actions = f[15];
+                }
                 next.add(n);
             }
         }

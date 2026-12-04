@@ -32,7 +32,6 @@ import "C"
 
 import (
 	"fmt"
-	"strings"
 	"sync"
 	"unsafe"
 
@@ -89,23 +88,7 @@ func (androidAccessibility) Announce(message string) error {
 }
 
 func (androidAccessibility) SetNodes(nodes []platform.AccessibilityNode) error {
-	var b strings.Builder
-	for _, n := range nodes {
-		clean := func(s string) string {
-			s = strings.ReplaceAll(s, "\t", " ")
-			s = strings.ReplaceAll(s, "\n", " ")
-			return s
-		}
-		fmt.Fprintf(&b, "%s\t%s\t%s\t%.0f\t%.0f\t%.0f\t%.0f\t", clean(n.ID), clean(n.Label), clean(n.Role),
-			n.Bounds.X, n.Bounds.Y, n.Bounds.Width, n.Bounds.Height)
-		if n.Clickable {
-			b.WriteByte('1')
-		} else {
-			b.WriteByte('0')
-		}
-		b.WriteByte('\n')
-	}
-	cs := C.CString(b.String())
+	cs := C.CString(platform.EncodeAccessibilityNodes(nodes))
 	defer C.free(unsafe.Pointer(cs))
 	if !jniBool(int(C.meui_android_set_accessibility_nodes(cs))) {
 		return fmt.Errorf("accessibility: Android could not set the virtual tree")
