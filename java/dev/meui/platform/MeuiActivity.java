@@ -574,7 +574,8 @@ public class MeuiActivity extends SDLActivity {
                         info.setChecked(n.checked == 1);
                     }
                     if (n.expanded != 0) {
-                        info.setExpanded(n.expanded == 1);
+                        // AccessibilityNodeInfo does not expose setExpanded on all API levels; use the action instead.
+                        info.addAction(n.expanded == 1 ? android.view.accessibility.AccessibilityNodeInfo.ACTION_EXPAND : android.view.accessibility.AccessibilityNodeInfo.ACTION_COLLAPSE);
                     }
                     int[] loc = new int[2];
                     sA11yHost.getLocationOnScreen(loc);

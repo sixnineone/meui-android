@@ -77,7 +77,7 @@ func (b *a11yBroker) deliver(id string) {
 	}
 }
 
-func (b *a11yBroker) OnAction(action func(string, platform.AccessibilityAction)) func() {
+func (b *a11yBroker) OnActionWithDetails(action func(string, platform.AccessibilityAction)) func() {
 	if action == nil {
 		return func() {}
 	}
@@ -128,7 +128,7 @@ func (androidAccessibility) SetNodes(nodes []platform.AccessibilityNode) error {
 func (androidAccessibility) OnAction(fn func(string)) func() { return androidA11y.OnAction(fn) }
 
 func (androidAccessibility) OnAccessibilityAction(fn func(string, platform.AccessibilityAction)) func() {
-	return androidA11y.OnAction(fn)
+	return androidA11y.OnActionWithDetails(fn)
 }
 
 //export Java_dev_meui_platform_MeuiActivity_nativeAccessibilityAction
