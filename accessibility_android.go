@@ -154,7 +154,15 @@ func Java_dev_meui_platform_MeuiActivity_nativeAccessibilityAction(env *C.JNIEnv
 			C.free(unsafe.Pointer(ap))
 		}
 	}
-	platform.InvokeTask(func() { androidA11y.deliver(s); androidA11y.deliverAction(s, action) })
+	platform.InvokeTask(func() {
+		// The legacy callback has no action parameter, so it only makes sense
+		// for activation. Firing it for focus/scroll would activate controls
+		// the screen reader only moved focus to.
+		if action == platform.AccessibilityActivate {
+			androidA11y.deliver(s)
+		}
+		androidA11y.deliverAction(s, action)
+	})
 }
 
 func (a *App) Accessibility() (platform.Accessibility, bool) { return androidAccessibility{}, true }
