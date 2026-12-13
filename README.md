@@ -18,4 +18,4 @@ media/camera.
 `meui apk` (from `meui-cli`) locates this module through the project's `go.mod`
 and compiles every `.java` file under `java/`.
 
-Current release: v0.1.12.
+Current release: v0.2.0 (streaming MediaPlayer/VideoView backend).
