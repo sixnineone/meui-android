@@ -14,6 +14,7 @@ import android.hardware.fingerprint.FingerprintManager;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
+import android.media.MediaPlayer;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
@@ -24,9 +25,11 @@ import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
 import android.os.CancellationSignal;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
+import android.widget.VideoView;
 import org.libsdl.app.SDLActivity;
 
 /**
@@ -700,6 +703,291 @@ public class MeuiActivity extends SDLActivity {
         v.announceForAccessibility(message);
         return true;
     }
+
+
+    // --- streaming media -------------------------------------------------
+    //
+    // Audio uses MediaPlayer. Video uses VideoView, which owns its surface and
+    // decoder lifecycle; the toolkit only positions the view. Both run on the
+    // UI thread and expose flags the Go side polls.
+
+    private static MediaPlayer sMediaPlayer;
+    private static VideoView sVideoView;
+    private static volatile boolean sMediaPrepared = false;
+    private static volatile boolean sMediaCompleted = false;
+    private static volatile boolean sMediaIsVideo = false;
+    private static volatile String sMediaError = "";
+    private static boolean sMediaAutoPlay = false;
+    private static volatile float[] sMediaRect = new float[]{0.0f, 0.0f, 0.0f, 0.0f};
+
+    private static void removeVideoView() {
+        final VideoView vv = sVideoView;
+        sVideoView = null;
+        if (vv == null) return;
+        final Activity a = mSingleton;
+        if (a == null) return;
+        a.runOnUiThread(new Runnable() {
+            @Override public void run() {
+                try { vv.stopPlayback(); } catch (Exception ignored) {}
+                android.view.ViewParent parent = vv.getParent();
+                if (parent instanceof ViewGroup) ((ViewGroup) parent).removeView(vv);
+            }
+        });
+    }
+
+    private static void mediaCloseInternal() {
+        final MediaPlayer mp = sMediaPlayer;
+        sMediaPlayer = null;
+        if (mp != null) {
+            // reset()/release() can wait on the HTTP connection teardown. Doing
+            // that on the UI thread made a fast "next next next" sequence ANR.
+            new Thread(new Runnable() {
+                @Override public void run() {
+                    try { mp.reset(); } catch (Exception ignored) {}
+                    try { mp.release(); } catch (Exception ignored) {}
+                }
+            }, "meui-media-release").start();
+        }
+        removeVideoView();
+        sMediaPrepared = false;
+        sMediaCompleted = false;
+        sMediaAutoPlay = false;
+        sMediaIsVideo = false;
+        sMediaError = "";
+    }
+
+    private static boolean mediaOpen(final String uri, final boolean video) {
+        final Activity a = mSingleton;
+        if (a == null || uri == null || uri.isEmpty()) return false;
+        sMediaPrepared = false;
+        sMediaCompleted = false;
+        sMediaError = "";
+        sMediaAutoPlay = false;
+        sMediaIsVideo = video;
+        a.runOnUiThread(new Runnable() {
+            @Override public void run() {
+                mediaCloseInternal();
+                sMediaIsVideo = video;
+                try {
+                    if (video) {
+                        VideoView vv = new VideoView(a);
+                        sVideoView = vv;
+                        a.addContentView(vv, new ViewGroup.LayoutParams(1, 1));
+                        vv.setOnPreparedListener(new MediaPlayer.OnPreparedListener() {
+                            @Override public void onPrepared(MediaPlayer m) {
+                                sMediaPrepared = true;
+                                android.util.Log.i("MeuiMedia", "prepared video dur=" + m.getDuration());
+                                applyVideoRect();
+                                if (sMediaAutoPlay) { sMediaAutoPlay = false; try { m.start(); } catch (Exception e) { sMediaError = "play: " + e.getMessage(); } }
+                            }
+                        });
+                        vv.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
+                            @Override public void onCompletion(MediaPlayer m) { sMediaCompleted = true; }
+                        });
+                        vv.setOnErrorListener(new MediaPlayer.OnErrorListener() {
+                            @Override public boolean onError(MediaPlayer m, int what, int extra) {
+                                sMediaError = "video error " + what + "/" + extra;
+                                sMediaPrepared = false;
+                                android.util.Log.e("MeuiMedia", sMediaError);
+                                return true;
+                            }
+                        });
+                        vv.setVideoURI(android.net.Uri.parse(uri));
+                        vv.setVisibility(View.VISIBLE);
+                        return;
+                    }
+                    MediaPlayer mp = new MediaPlayer();
+                    mp.setAudioAttributes(new android.media.AudioAttributes.Builder()
+                            .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build());
+                    mp.setOnPreparedListener(new MediaPlayer.OnPreparedListener() {
+                        @Override public void onPrepared(MediaPlayer m) {
+                            sMediaPrepared = true;
+                            android.util.Log.i("MeuiMedia", "prepared audio dur=" + m.getDuration());
+                            if (sMediaAutoPlay) { sMediaAutoPlay = false; try { m.start(); } catch (Exception e) { sMediaError = "play: " + e.getMessage(); } }
+                        }
+                    });
+                    mp.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
+                        @Override public void onCompletion(MediaPlayer m) { sMediaCompleted = true; }
+                    });
+                    mp.setOnErrorListener(new MediaPlayer.OnErrorListener() {
+                        @Override public boolean onError(MediaPlayer m, int what, int extra) {
+                            sMediaError = "audio error " + what + "/" + extra;
+                            sMediaPrepared = false;
+                            android.util.Log.e("MeuiMedia", sMediaError);
+                            return true;
+                        }
+                    });
+                    mp.setDataSource(uri);
+                    sMediaPlayer = mp;
+                    mp.prepareAsync();
+                } catch (Exception e) {
+                    sMediaError = "open: " + e.getMessage();
+                    android.util.Log.e("MeuiMedia", sMediaError, e);
+                    mediaCloseInternal();
+                }
+            }
+        });
+        return true;
+    }
+
+    public static boolean mediaOpenAudio(String uri) { return mediaOpen(uri, false); }
+    public static boolean mediaOpenVideo(String uri) { return mediaOpen(uri, true); }
+
+    public static boolean mediaPlay() {
+        final Activity a = mSingleton;
+        if (a == null) return false;
+        a.runOnUiThread(new Runnable() {
+            @Override public void run() {
+                if (sVideoView != null) {
+                    if (sMediaPrepared) { try { sVideoView.start(); } catch (Exception e) { sMediaError = "play: " + e.getMessage(); } }
+                    else { sMediaAutoPlay = true; }
+                    return;
+                }
+                MediaPlayer mp = sMediaPlayer;
+                if (mp == null) { sMediaAutoPlay = true; return; }
+                try {
+                    if (sMediaPrepared) { if (!mp.isPlaying()) mp.start(); }
+                    else { sMediaAutoPlay = true; }
+                } catch (Exception e) { sMediaError = "play: " + e.getMessage(); }
+            }
+        });
+        return true;
+    }
+
+    public static boolean mediaPause() {
+        final Activity a = mSingleton;
+        if (a == null) return false;
+        a.runOnUiThread(new Runnable() {
+            @Override public void run() {
+                try {
+                    if (sVideoView != null) sVideoView.pause();
+                    else if (sMediaPlayer != null && sMediaPlayer.isPlaying()) sMediaPlayer.pause();
+                } catch (Exception ignored) {}
+            }
+        });
+        return true;
+    }
+
+    public static boolean mediaStop() {
+        final Activity a = mSingleton;
+        if (a == null) return false;
+        a.runOnUiThread(new Runnable() {
+            @Override public void run() {
+                try {
+                    if (sVideoView != null) { sVideoView.pause(); sVideoView.seekTo(0); }
+                    else if (sMediaPlayer != null) { if (sMediaPlayer.isPlaying()) sMediaPlayer.pause(); sMediaPlayer.seekTo(0); }
+                } catch (Exception ignored) {}
+                sMediaCompleted = false;
+            }
+        });
+        return true;
+    }
+
+    public static boolean mediaClose() {
+        final Activity a = mSingleton;
+        if (a == null) return false;
+        a.runOnUiThread(new Runnable() {
+            @Override public void run() { mediaCloseInternal(); }
+        });
+        return true;
+    }
+
+    public static boolean mediaSeek(String ms) {
+        final int at;
+        try { at = Integer.parseInt(ms); } catch (Exception e) { return false; }
+        final Activity a = mSingleton;
+        if (a == null) return false;
+        a.runOnUiThread(new Runnable() {
+            @Override public void run() {
+                try {
+                    if (sVideoView != null) sVideoView.seekTo(at);
+                    else if (sMediaPlayer != null) sMediaPlayer.seekTo(at);
+                } catch (Exception ignored) {}
+                sMediaCompleted = false;
+            }
+        });
+        return true;
+    }
+
+    public static boolean mediaVolume(String v) {
+        final float vol;
+        try { vol = Float.parseFloat(v); } catch (Exception e) { return false; }
+        final Activity a = mSingleton;
+        if (a == null) return false;
+        a.runOnUiThread(new Runnable() {
+            @Override public void run() {
+                try { if (sMediaPlayer != null) sMediaPlayer.setVolume(vol, vol); } catch (Exception ignored) {}
+            }
+        });
+        return true;
+    }
+
+    private static void applyVideoRect() {
+        final VideoView vv = sVideoView;
+        final Activity a = mSingleton;
+        if (vv == null || a == null) return;
+        int w = a.getWindow().getDecorView().getWidth();
+        int h = a.getWindow().getDecorView().getHeight();
+        if (w <= 0 || h <= 0) return;
+        float[] r = sMediaRect;
+        if (r[2] <= 0f || r[3] <= 0f) { vv.setVisibility(View.INVISIBLE); return; }
+        int vx = Math.round(r[0] * w);
+        int vy = Math.round(r[1] * h);
+        int vw = Math.max(1, Math.round(r[2] * w));
+        int vh = Math.max(1, Math.round(r[3] * h));
+        ViewGroup.LayoutParams lp = vv.getLayoutParams();
+        if (lp == null) lp = new ViewGroup.LayoutParams(vw, vh);
+        lp.width = vw; lp.height = vh;
+        vv.setLayoutParams(lp);
+        vv.setX(vx); vv.setY(vy);
+        vv.setVisibility(View.VISIBLE);
+        vv.bringToFront();
+    }
+
+    public static boolean mediaSetVideoRect(String csv) {
+        if (csv == null) return false;
+        String[] parts = csv.split(",");
+        if (parts.length != 4) return false;
+        try {
+            sMediaRect = new float[]{
+                Float.parseFloat(parts[0]), Float.parseFloat(parts[1]),
+                Float.parseFloat(parts[2]), Float.parseFloat(parts[3])};
+        } catch (Exception e) { return false; }
+        final Activity a = mSingleton;
+        if (a != null) a.runOnUiThread(new Runnable() { @Override public void run() { applyVideoRect(); } });
+        return true;
+    }
+
+    public static long mediaPosition() {
+        try {
+            if (sVideoView != null) return sVideoView.getCurrentPosition();
+            if (sMediaPlayer != null && sMediaPrepared) return sMediaPlayer.getCurrentPosition();
+        } catch (Exception ignored) {}
+        return 0;
+    }
+
+    public static long mediaDuration() {
+        try {
+            if (sVideoView != null) return sVideoView.getDuration();
+            if (sMediaPlayer != null && sMediaPrepared) return sMediaPlayer.getDuration();
+        } catch (Exception ignored) {}
+        return 0;
+    }
+
+    public static boolean mediaPlaying() {
+        try {
+            if (sVideoView != null) return sVideoView.isPlaying();
+            if (sMediaPlayer != null && sMediaPrepared) return sMediaPlayer.isPlaying();
+        } catch (Exception ignored) {}
+        return false;
+    }
+
+    public static boolean mediaPrepared() { return sMediaPrepared; }
+    public static boolean mediaCompleted() { return sMediaCompleted; }
+    public static boolean mediaError() { return !sMediaError.isEmpty(); }
+    public static String mediaErrorText() { return sMediaError; }
 
     // --- audio ------------------------------------------------------------
 

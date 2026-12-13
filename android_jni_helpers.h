@@ -104,6 +104,19 @@ static int meui_call_int(const char* name) {
 	return (int)r;
 }
 
+/* meui_call_long calls a static no-argument method returning long. */
+static long meui_call_long(const char* name) {
+	JNIEnv* env = meui_jni_env();
+	if (env == NULL) return MEUI_JNI_FAILED;
+	jclass cls = meui_activity_class(env);
+	if (cls == NULL) return MEUI_JNI_NO_ACTIVITY;
+	jmethodID mid = (*env)->GetStaticMethodID(env, cls, name, "()J");
+	if (mid == NULL) { meui_clear_exception(env); return MEUI_JNI_FAILED; }
+	jlong r = (*env)->CallStaticLongMethod(env, cls, mid);
+	if (meui_clear_exception(env)) return MEUI_JNI_FAILED;
+	return (long)r;
+}
+
 /* meui_call_int_str calls a static (String) method returning int. */
 static int meui_call_int_str(const char* name, const char* arg) {
 	JNIEnv* env = meui_jni_env();
