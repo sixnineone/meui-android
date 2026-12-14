@@ -3,7 +3,7 @@ module github.com/sixnineone/meui-android
 go 1.25.0
 
 require (
-	github.com/sixnineone/meui v0.8.0
+	github.com/sixnineone/meui v0.9.32
 	github.com/sixnineone/meui-gl v0.5.19
 )
 

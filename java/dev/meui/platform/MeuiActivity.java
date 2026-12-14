@@ -1013,6 +1013,141 @@ public class MeuiActivity extends SDLActivity {
         vv.bringToFront();
     }
 
+    // --- WebView native view (PLUG-2) ------------------------------------
+    //
+    // One WebView at a time, hosted like VideoView: added at 1x1, then
+    // positioned by normalized rect fractions. All on the UI thread.
+
+    private static android.webkit.WebView sWebView;
+    private static volatile float[] sWebRect = new float[]{0.0f, 0.0f, 0.0f, 0.0f};
+    private static volatile boolean sWebLoaded = false;
+    private static volatile String sWebError = "";
+
+    private static void applyWebRect() {
+        final android.webkit.WebView wv = sWebView;
+        final Activity a = mSingleton;
+        if (wv == null || a == null) return;
+        int w = a.getWindow().getDecorView().getWidth();
+        int h = a.getWindow().getDecorView().getHeight();
+        if (w <= 0 || h <= 0) return;
+        float[] r = sWebRect;
+        if (r[2] <= 0f || r[3] <= 0f) { wv.setVisibility(View.INVISIBLE); return; }
+        int vx = Math.round(r[0] * w);
+        int vy = Math.round(r[1] * h);
+        int vw = Math.max(1, Math.round(r[2] * w));
+        int vh = Math.max(1, Math.round(r[3] * h));
+        ViewGroup.LayoutParams lp = wv.getLayoutParams();
+        if (lp == null) lp = new ViewGroup.LayoutParams(vw, vh);
+        lp.width = vw; lp.height = vh;
+        wv.setLayoutParams(lp);
+        wv.setX(vx); wv.setY(vy);
+        wv.setVisibility(View.VISIBLE);
+        wv.bringToFront();
+    }
+
+    public static boolean webOpen(String url) {
+        final Activity a = mSingleton;
+        if (a == null || url == null || url.isEmpty()) return false;
+        sWebLoaded = false;
+        sWebError = "";
+        a.runOnUiThread(new Runnable() {
+            @Override public void run() {
+                webCloseInternal();
+                try {
+                    android.webkit.WebView wv = new android.webkit.WebView(a);
+                    sWebView = wv;
+                    wv.getSettings().setJavaScriptEnabled(true);
+                    wv.setWebViewClient(new android.webkit.WebViewClient() {
+                        @Override public void onPageFinished(android.webkit.WebView v, String u) {
+                            sWebLoaded = true;
+                        }
+                        @Override public void onReceivedError(android.webkit.WebView v,
+                                android.webkit.WebResourceRequest req, android.webkit.WebResourceError err) {
+                            sWebError = "web error " + err.getErrorCode() + ": " + err.getDescription();
+                            android.util.Log.e("MeuiWeb", sWebError);
+                        }
+                    });
+                    a.addContentView(wv, new ViewGroup.LayoutParams(1, 1));
+                    wv.loadUrl(url);
+                    applyWebRect();
+                } catch (Exception e) {
+                    sWebError = "web open: " + e.getMessage();
+                    android.util.Log.e("MeuiWeb", sWebError);
+                }
+            }
+        });
+        return true;
+    }
+
+    public static boolean webSetRect(String csv) {
+        if (csv == null) return false;
+        String[] parts = csv.split(",");
+        if (parts.length != 4) return false;
+        try {
+            sWebRect = new float[]{
+                Float.parseFloat(parts[0]), Float.parseFloat(parts[1]),
+                Float.parseFloat(parts[2]), Float.parseFloat(parts[3])};
+        } catch (Exception e) { return false; }
+        final Activity a = mSingleton;
+        if (a != null) a.runOnUiThread(new Runnable() { @Override public void run() { applyWebRect(); } });
+        return true;
+    }
+
+    public static boolean webEval(String js) {
+        final android.webkit.WebView wv = sWebView;
+        final Activity a = mSingleton;
+        if (wv == null || a == null || js == null) return false;
+        final String script = js;
+        a.runOnUiThread(new Runnable() {
+            @Override public void run() {
+                try { wv.evaluateJavascript(script, null); } catch (Exception ignored) {}
+            }
+        });
+        return true;
+    }
+
+    public static boolean webCanGoBack() {
+        return sWebView != null && sWebView.canGoBack();
+    }
+
+    public static boolean webGoBack() {
+        final android.webkit.WebView wv = sWebView;
+        final Activity a = mSingleton;
+        if (wv == null || a == null) return false;
+        a.runOnUiThread(new Runnable() {
+            @Override public void run() {
+                try { wv.goBack(); } catch (Exception ignored) {}
+            }
+        });
+        return true;
+    }
+
+    public static boolean webLoaded() { return sWebLoaded; }
+
+    public static String webError() { return sWebError; }
+
+    private static void webCloseInternal() {
+        final android.webkit.WebView wv = sWebView;
+        sWebView = null;
+        sWebLoaded = false;
+        sWebError = "";
+        if (wv == null) return;
+        final Activity a = mSingleton;
+        if (a == null) return;
+        a.runOnUiThread(new Runnable() {
+            @Override public void run() {
+                try { wv.stopLoading(); wv.destroy(); } catch (Exception ignored) {}
+                android.view.ViewParent parent = wv.getParent();
+                if (parent instanceof ViewGroup) ((ViewGroup) parent).removeView(wv);
+            }
+        });
+    }
+
+    public static boolean webClose() {
+        webCloseInternal();
+        return true;
+    }
+
     public static boolean mediaSetVideoRect(String csv) {
         if (csv == null) return false;
         String[] parts = csv.split(",");
