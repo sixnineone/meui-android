@@ -89,7 +89,17 @@ public class MeuiActivity extends SDLActivity {
                     return;
                 }
                 if (Build.VERSION.SDK_INT >= 30) {
+                    // Edge-to-edge AND bars visible: decor-fits off draws
+                    // behind the bars; the controller show() undoes any
+                    // immersive hide SDLActivity may have applied (its
+                    // fullscreen mode hides both bars and re-hides them).
                     w.setDecorFitsSystemWindows(!enable);
+                    if (enable) {
+                        WindowInsetsController c = w.getInsetsController();
+                        if (c != null) {
+                            c.show(WindowInsets.Type.systemBars());
+                        }
+                    }
                 } else {
                     View v = w.getDecorView();
                     if (enable) {
@@ -104,6 +114,41 @@ public class MeuiActivity extends SDLActivity {
             }
         });
         return true;
+    }
+
+    /**
+     * Shows the system bars (and clears any SDLActivity immersive hide).
+     * Called from onCreate so the clock/battery chrome is present from the
+     * first frame, like every other framework's default activity.
+     */
+    public static void showSystemBars() {
+        final Activity a = mSingleton;
+        if (a == null) {
+            return;
+        }
+        a.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                Window w = a.getWindow();
+                if (w == null) {
+                    return;
+                }
+                if (Build.VERSION.SDK_INT >= 30) {
+                    WindowInsetsController c = w.getInsetsController();
+                    if (c != null) {
+                        c.show(WindowInsets.Type.systemBars());
+                    }
+                } else {
+                    View v = w.getDecorView();
+                    int flags = v.getSystemUiVisibility();
+                    flags &= ~(View.SYSTEM_UI_FLAG_FULLSCREEN
+                             | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                             | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+                    flags |= View.SYSTEM_UI_FLAG_VISIBLE;
+                    v.setSystemUiVisibility(flags);
+                }
+            }
+        });
     }
 
     /**
@@ -228,6 +273,10 @@ public class MeuiActivity extends SDLActivity {
     @Override
     protected void onCreate(android.os.Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // Bars visible by default (Flutter/Activity parity): without this,
+        // SDLActivity's fullscreen mode hides the status/nav bars and the
+        // app looks like it owns the whole screen with dead space on top.
+        showSystemBars();
         if (Build.VERSION.SDK_INT < 30) {
             return;
         }
