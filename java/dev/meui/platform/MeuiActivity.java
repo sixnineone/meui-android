@@ -273,6 +273,24 @@ public class MeuiActivity extends SDLActivity {
     @Override
     protected void onCreate(android.os.Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // No platform action bar, transparent system bars: our generated
+        // manifest declares no theme, so without this the default theme's
+        // action bar draws a dark band (with the app title) above the
+        // content — the "extra space on top" every app showed. The app's
+        // own edge-to-edge paint owns the whole surface instead, exactly
+        // like a Flutter Activity. Bar colors stay transparent; icon
+        // appearance is driven by SetAppearance from Go.
+        try {
+            android.app.ActionBar ab = getActionBar();
+            if (ab != null) {
+                ab.hide();
+            }
+        } catch (Throwable ignored) {
+        }
+        if (getWindow() != null) {
+            getWindow().setStatusBarColor(android.graphics.Color.TRANSPARENT);
+            getWindow().setNavigationBarColor(android.graphics.Color.TRANSPARENT);
+        }
         // Bars visible by default (Flutter/Activity parity): without this,
         // SDLActivity's fullscreen mode hides the status/nav bars and the
         // app looks like it owns the whole screen with dead space on top.
