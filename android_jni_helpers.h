@@ -149,4 +149,17 @@ static int meui_call_bool_str(const char* name, const char* arg) {
 	return r ? 1 : 0;
 }
 
+/* meui_call_bool_int calls a static (int) method returning boolean. */
+static int meui_call_bool_int(const char* name, int arg) {
+	JNIEnv* env = meui_jni_env();
+	if (env == NULL) return MEUI_JNI_FAILED;
+	jclass cls = meui_activity_class(env);
+	if (cls == NULL) return MEUI_JNI_NO_ACTIVITY;
+	jmethodID mid = (*env)->GetStaticMethodID(env, cls, name, "(I)Z");
+	if (mid == NULL) { (*env)->ExceptionClear(env); return MEUI_JNI_FAILED; }
+	jboolean r = (*env)->CallStaticBooleanMethod(env, cls, mid, (jint)arg);
+	if (meui_clear_exception(env)) return MEUI_JNI_FAILED;
+	return r ? 1 : 0;
+}
+
 #endif /* MEUI_ANDROID_JNI_HELPERS_H */
