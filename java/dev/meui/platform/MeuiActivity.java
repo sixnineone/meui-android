@@ -1323,6 +1323,13 @@ public class MeuiActivity extends SDLActivity {
         if (a == null || tv == null || sCamDevice == null) return;
         if (!tv.isAvailable()) return;
         try {
+            // The SurfaceTexture starts at the view's initial 1x1 size;
+            // size the buffer to the laid-out view or the session
+            // configures a 1x1 stream (black preview).
+            int vw = tv.getWidth(), vh = tv.getHeight();
+            if (vw > 1 && vh > 1) {
+                tv.getSurfaceTexture().setDefaultBufferSize(vw, vh);
+            }
             android.view.Surface surf = new android.view.Surface(tv.getSurfaceTexture());
             final android.hardware.camera2.CaptureRequest.Builder builder =
                     sCamDevice.createCaptureRequest(android.hardware.camera2.CameraDevice.TEMPLATE_PREVIEW);
@@ -1373,7 +1380,14 @@ public class MeuiActivity extends SDLActivity {
                         @Override public void onSurfaceTextureAvailable(android.graphics.SurfaceTexture st, int w, int h) {
                             if (sCamWantsPreview) camStartPreview();
                         }
-                        @Override public void onSurfaceTextureSizeChanged(android.graphics.SurfaceTexture st, int w, int h) {}
+                        @Override public void onSurfaceTextureSizeChanged(android.graphics.SurfaceTexture st, int w, int h) {
+                            // View was laid out at its real size after
+                            // the surface appeared: (re)configure now
+                            // that the buffer size is meaningful.
+                            if (sCamWantsPreview && sCamDevice != null && sCamSession == null) {
+                                camStartPreview();
+                            }
+                        }
                         @Override public boolean onSurfaceTextureDestroyed(android.graphics.SurfaceTexture st) { return true; }
                         @Override public void onSurfaceTextureUpdated(android.graphics.SurfaceTexture st) {}
                     });
