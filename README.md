@@ -18,11 +18,13 @@ media/camera.
 `meui apk` (from `meui-cli`) locates this module through the project's `go.mod`
 and compiles every `.java` file under `java/`.
 
-Current release: v0.2.2.
+## System bars
 
-Recent changes:
+The activity hides the default action bar and sets transparent system-bar
+colors, so the system bars render over the app's own edge-to-edge paint
+instead of a platform dark band. `setEdgeToEdge` shows the bars as well.
 
-- **System bars visible by default** (v0.2.1+): the activity hides the
-  default action bar and sets transparent bar colors, and `setEdgeToEdge`
-  also shows the bars — no more hidden-chrome dark band above content.
-- Streaming MediaPlayer/VideoView backend (v0.2.0).
+## Media
+
+Streaming audio (MediaPlayer) and video (VideoView) backends back the
+`platform.MediaPlayer` seam.
