@@ -1148,6 +1148,299 @@ public class MeuiActivity extends SDLActivity {
         return true;
     }
 
+    // --- Generic native view (PLUG-2) -----------------------------------
+    //
+    // One view at a time, instantiated by fully-qualified class name
+    // via reflection (Context), (Context, AttributeSet) or
+    // (Context, Bundle) constructors — the last covers MapView when
+    // Play Services is linked into the app. Positioned by normalized
+    // rect fractions like the WebView host above.
+
+    private static View sNativeView;
+    private static volatile float[] sNativeRect = new float[]{0.0f, 0.0f, 0.0f, 0.0f};
+    private static volatile String sNativeError = "";
+
+    private static void applyNativeRect() {
+        final View v = sNativeView;
+        final Activity a = mSingleton;
+        if (v == null || a == null) return;
+        int w = a.getWindow().getDecorView().getWidth();
+        int h = a.getWindow().getDecorView().getHeight();
+        if (w <= 0 || h <= 0) return;
+        float[] r = sNativeRect;
+        if (r[2] <= 0f || r[3] <= 0f) { v.setVisibility(View.INVISIBLE); return; }
+        int vx = Math.round(r[0] * w);
+        int vy = Math.round(r[1] * h);
+        int vw = Math.max(1, Math.round(r[2] * w));
+        int vh = Math.max(1, Math.round(r[3] * h));
+        ViewGroup.LayoutParams lp = v.getLayoutParams();
+        if (lp == null) lp = new ViewGroup.LayoutParams(vw, vh);
+        lp.width = vw; lp.height = vh;
+        v.setLayoutParams(lp);
+        v.setX(vx); v.setY(vy);
+        v.setVisibility(View.VISIBLE);
+        v.bringToFront();
+    }
+
+    private static View instantiateView(Context ctx, String className) throws Exception {
+        Class<?> cls = Class.forName(className);
+        try {
+            return (View) cls.getConstructor(Context.class).newInstance(ctx);
+        } catch (NoSuchMethodException ignored) {
+        }
+        try {
+            return (View) cls.getConstructor(Context.class, android.util.AttributeSet.class).newInstance(ctx, null);
+        } catch (NoSuchMethodException ignored) {
+        }
+        return (View) cls.getConstructor(Context.class, android.os.Bundle.class).newInstance(ctx, new android.os.Bundle());
+    }
+
+    public static boolean nativeOpen(String className) {
+        final Activity a = mSingleton;
+        if (a == null || className == null || className.isEmpty()) return false;
+        sNativeError = "";
+        a.runOnUiThread(new Runnable() {
+            @Override public void run() {
+                nativeCloseInternal();
+                try {
+                    View v = instantiateView(a, className);
+                    sNativeView = v;
+                    a.addContentView(v, new ViewGroup.LayoutParams(1, 1));
+                    applyNativeRect();
+                } catch (Exception e) {
+                    sNativeError = "native open " + className + ": " + e.getMessage();
+                    android.util.Log.e("MeuiNative", sNativeError);
+                }
+            }
+        });
+        return true;
+    }
+
+    public static boolean nativeSetRect(String csv) {
+        if (csv == null) return false;
+        String[] parts = csv.split(",");
+        if (parts.length != 4) return false;
+        try {
+            sNativeRect = new float[]{
+                Float.parseFloat(parts[0]), Float.parseFloat(parts[1]),
+                Float.parseFloat(parts[2]), Float.parseFloat(parts[3])};
+        } catch (Exception e) { return false; }
+        final Activity a = mSingleton;
+        if (a != null) a.runOnUiThread(new Runnable() { @Override public void run() { applyNativeRect(); } });
+        return true;
+    }
+
+    public static String nativeError() { return sNativeError; }
+
+    private static void nativeCloseInternal() {
+        final View v = sNativeView;
+        sNativeView = null;
+        sNativeError = "";
+        if (v == null) return;
+        final Activity a = mSingleton;
+        if (a == null) return;
+        a.runOnUiThread(new Runnable() {
+            @Override public void run() {
+                try {
+                    // MapView-style lifecycle hooks, if present.
+                    try {
+                        v.getClass().getMethod("onPause").invoke(v);
+                    } catch (Exception ignored) {}
+                    try {
+                        v.getClass().getMethod("onDestroy").invoke(v);
+                    } catch (Exception ignored) {}
+                } catch (Exception ignored) {}
+                android.view.ViewParent parent = v.getParent();
+                if (parent instanceof ViewGroup) ((ViewGroup) parent).removeView(v);
+            }
+        });
+    }
+
+    public static boolean nativeClose() {
+        nativeCloseInternal();
+        return true;
+    }
+
+    // --- Camera preview (PLUG-2) ----------------------------------------
+    //
+    // Framework camera2 + TextureView (no AndroidX): one preview at a
+    // time. Facing: 0 = back, 1 = front (mirrors platform.CameraFacing).
+
+    private static android.view.TextureView sCamView;
+    private static android.hardware.camera2.CameraDevice sCamDevice;
+    private static android.hardware.camera2.CameraCaptureSession sCamSession;
+    private static android.os.Handler sCamHandler;
+    private static volatile float[] sCamRect = new float[]{0.0f, 0.0f, 0.0f, 0.0f};
+    private static volatile String sCamError = "";
+    private static volatile boolean sCamWantsPreview = false;
+
+    private static void applyCamRect() {
+        final android.view.TextureView tv = sCamView;
+        final Activity a = mSingleton;
+        if (tv == null || a == null) return;
+        int w = a.getWindow().getDecorView().getWidth();
+        int h = a.getWindow().getDecorView().getHeight();
+        if (w <= 0 || h <= 0) return;
+        float[] r = sCamRect;
+        if (r[2] <= 0f || r[3] <= 0f) { tv.setVisibility(View.INVISIBLE); return; }
+        int vx = Math.round(r[0] * w);
+        int vy = Math.round(r[1] * h);
+        int vw = Math.max(1, Math.round(r[2] * w));
+        int vh = Math.max(1, Math.round(r[3] * h));
+        ViewGroup.LayoutParams lp = tv.getLayoutParams();
+        if (lp == null) lp = new ViewGroup.LayoutParams(vw, vh);
+        lp.width = vw; lp.height = vh;
+        tv.setLayoutParams(lp);
+        tv.setX(vx); tv.setY(vy);
+        tv.setVisibility(View.VISIBLE);
+        tv.bringToFront();
+    }
+
+    private static void camCloseInternal() {
+        sCamWantsPreview = false;
+        try {
+            if (sCamSession != null) { sCamSession.close(); sCamSession = null; }
+        } catch (Exception ignored) {}
+        try {
+            if (sCamDevice != null) { sCamDevice.close(); sCamDevice = null; }
+        } catch (Exception ignored) {}
+        final android.view.TextureView tv = sCamView;
+        sCamView = null;
+        if (tv == null) return;
+        final Activity a = mSingleton;
+        if (a == null) return;
+        a.runOnUiThread(new Runnable() {
+            @Override public void run() {
+                android.view.ViewParent parent = tv.getParent();
+                if (parent instanceof ViewGroup) ((ViewGroup) parent).removeView(tv);
+            }
+        });
+    }
+
+    private static void camStartPreview() {
+        final Activity a = mSingleton;
+        final android.view.TextureView tv = sCamView;
+        if (a == null || tv == null || sCamDevice == null) return;
+        if (!tv.isAvailable()) return;
+        try {
+            android.view.Surface surf = new android.view.Surface(tv.getSurfaceTexture());
+            final android.hardware.camera2.CaptureRequest.Builder builder =
+                    sCamDevice.createCaptureRequest(android.hardware.camera2.CameraDevice.TEMPLATE_PREVIEW);
+            builder.addTarget(surf);
+            java.util.List<android.view.Surface> outputs = new java.util.ArrayList<>();
+            outputs.add(surf);
+            sCamDevice.createCaptureSession(outputs,
+                    new android.hardware.camera2.CameraCaptureSession.StateCallback() {
+                        @Override public void onConfigured(android.hardware.camera2.CameraCaptureSession session) {
+                            sCamSession = session;
+                            try {
+                                builder.set(android.hardware.camera2.CaptureRequest.CONTROL_AF_MODE,
+                                        android.hardware.camera2.CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
+                                session.setRepeatingRequest(builder.build(), null, sCamHandler);
+                            } catch (Exception e) {
+                                sCamError = "camera preview: " + e.getMessage();
+                                android.util.Log.e("MeuiCam", sCamError);
+                            }
+                        }
+                        @Override public void onConfigureFailed(android.hardware.camera2.CameraCaptureSession session) {
+                            sCamError = "camera session configure failed";
+                            android.util.Log.e("MeuiCam", sCamError);
+                        }
+                    }, sCamHandler);
+        } catch (Exception e) {
+            sCamError = "camera preview: " + e.getMessage();
+            android.util.Log.e("MeuiCam", sCamError);
+        }
+    }
+
+    public static boolean camStart(int facing) {
+        final Activity a = mSingleton;
+        if (a == null) return false;
+        sCamError = "";
+        sCamWantsPreview = true;
+        a.runOnUiThread(new Runnable() {
+            @Override public void run() {
+                camCloseInternal();
+                sCamWantsPreview = true;
+                try {
+                    android.os.HandlerThread th = new android.os.HandlerThread("meui-cam");
+                    th.start();
+                    sCamHandler = new android.os.Handler(th.getLooper());
+                    final android.view.TextureView tv = new android.view.TextureView(a);
+                    sCamView = tv;
+                    a.addContentView(tv, new ViewGroup.LayoutParams(1, 1));
+                    tv.setSurfaceTextureListener(new android.view.TextureView.SurfaceTextureListener() {
+                        @Override public void onSurfaceTextureAvailable(android.graphics.SurfaceTexture st, int w, int h) {
+                            if (sCamWantsPreview) camStartPreview();
+                        }
+                        @Override public void onSurfaceTextureSizeChanged(android.graphics.SurfaceTexture st, int w, int h) {}
+                        @Override public boolean onSurfaceTextureDestroyed(android.graphics.SurfaceTexture st) { return true; }
+                        @Override public void onSurfaceTextureUpdated(android.graphics.SurfaceTexture st) {}
+                    });
+                    android.hardware.camera2.CameraManager mgr =
+                            (android.hardware.camera2.CameraManager) a.getSystemService(Context.CAMERA_SERVICE);
+                    String chosen = null;
+                    for (String id : mgr.getCameraIdList()) {
+                        android.hardware.camera2.CameraCharacteristics ch = mgr.getCameraCharacteristics(id);
+                        Integer lens = ch.get(android.hardware.camera2.CameraCharacteristics.LENS_FACING);
+                        int want = facing == 1
+                                ? android.hardware.camera2.CameraCharacteristics.LENS_FACING_FRONT
+                                : android.hardware.camera2.CameraCharacteristics.LENS_FACING_BACK;
+                        if (lens != null && lens == want) { chosen = id; break; }
+                        if (chosen == null) chosen = id;
+                    }
+                    if (chosen == null) {
+                        sCamError = "camera: no camera device";
+                        android.util.Log.e("MeuiCam", sCamError);
+                        return;
+                    }
+                    mgr.openCamera(chosen, new android.hardware.camera2.CameraDevice.StateCallback() {
+                        @Override public void onOpened(android.hardware.camera2.CameraDevice dev) {
+                            sCamDevice = dev;
+                            if (sCamWantsPreview) camStartPreview();
+                        }
+                        @Override public void onDisconnected(android.hardware.camera2.CameraDevice dev) {
+                            dev.close();
+                            if (sCamDevice == dev) sCamDevice = null;
+                        }
+                        @Override public void onError(android.hardware.camera2.CameraDevice dev, int err) {
+                            sCamError = "camera open error " + err;
+                            android.util.Log.e("MeuiCam", sCamError);
+                            dev.close();
+                            if (sCamDevice == dev) sCamDevice = null;
+                        }
+                    }, sCamHandler);
+                    applyCamRect();
+                } catch (Exception e) {
+                    sCamError = "camera start: " + e.getMessage();
+                    android.util.Log.e("MeuiCam", sCamError);
+                }
+            }
+        });
+        return true;
+    }
+
+    public static boolean camSetRect(String csv) {
+        if (csv == null) return false;
+        String[] parts = csv.split(",");
+        if (parts.length != 4) return false;
+        try {
+            sCamRect = new float[]{
+                Float.parseFloat(parts[0]), Float.parseFloat(parts[1]),
+                Float.parseFloat(parts[2]), Float.parseFloat(parts[3])};
+        } catch (Exception e) { return false; }
+        final Activity a = mSingleton;
+        if (a != null) a.runOnUiThread(new Runnable() { @Override public void run() { applyCamRect(); } });
+        return true;
+    }
+
+    public static String camError() { return sCamError; }
+
+    public static boolean camStop() {
+        camCloseInternal();
+        return true;
+    }
+
     public static boolean mediaSetVideoRect(String csv) {
         if (csv == null) return false;
         String[] parts = csv.split(",");
