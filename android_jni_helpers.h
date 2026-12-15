@@ -16,6 +16,7 @@
 #include <jni.h>
 #include <dlfcn.h>
 #include <stdlib.h>
+#include <string.h>
 
 static void* meui_sdl_handle(void) {
 	static void* h = NULL;
@@ -147,6 +148,25 @@ static int meui_call_bool_str(const char* name, const char* arg) {
 	(*env)->DeleteLocalRef(env, a);
 	if (meui_clear_exception(env)) return MEUI_JNI_FAILED;
 	return r ? 1 : 0;
+}
+
+/* meui_call_str calls a static () method returning String; the
+ * result is a malloc'd copy the caller frees (empty string on any
+ * failure). */
+static const char* meui_call_str(const char* name) {
+	JNIEnv* env = meui_jni_env();
+	if (env == NULL) return strdup("");
+	jclass cls = meui_activity_class(env);
+	if (cls == NULL) return strdup("");
+	jmethodID mid = (*env)->GetStaticMethodID(env, cls, name, "()Ljava/lang/String;");
+	if (mid == NULL) { (*env)->ExceptionClear(env); return strdup(""); }
+	jstring r = (jstring)(*env)->CallStaticObjectMethod(env, cls, mid);
+	if (meui_clear_exception(env) || r == NULL) return strdup("");
+	const char* utf = (*env)->GetStringUTFChars(env, r, NULL);
+	char* out = strdup(utf ? utf : "");
+	if (utf) (*env)->ReleaseStringUTFChars(env, r, utf);
+	(*env)->DeleteLocalRef(env, r);
+	return out;
 }
 
 /* meui_call_bool_int calls a static (int) method returning boolean. */

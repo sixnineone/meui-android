@@ -9,9 +9,11 @@ package android
 static int meui_native_open(const char* cls) { return meui_call_bool_str("nativeOpen", cls); }
 static int meui_native_rect(const char* v) { return meui_call_bool_str("nativeSetRect", v); }
 static int meui_native_close(void) { return meui_call_bool("nativeClose"); }
+static const char* meui_native_error(void) { return meui_call_str("nativeError"); }
 static int meui_cam_start(int facing) { return meui_call_bool_int("camStart", facing); }
 static int meui_cam_rect(const char* v) { return meui_call_bool_str("camSetRect", v); }
 static int meui_cam_stop(void) { return meui_call_bool("camStop"); }
+static const char* meui_cam_error(void) { return meui_call_str("camError"); }
 */
 import "C"
 
@@ -50,6 +52,13 @@ func (androidNativeViewHost) SetRect(x, y, w, h float32) error {
 	return nil
 }
 
+// Error implements platform.NativeViewErrorHost (async open failures).
+func (androidNativeViewHost) Error() string {
+	c := C.meui_native_error()
+	defer C.free(unsafe.Pointer(c))
+	return C.GoString(c)
+}
+
 func (androidNativeViewHost) Close() error {
 	C.meui_native_close()
 	return nil
@@ -76,6 +85,14 @@ func (androidCameraHost) SetRect(x, y, w, h float32) error {
 		return fmt.Errorf("camera: set rect failed")
 	}
 	return nil
+}
+
+// Error implements platform.NativeViewErrorHost shape for camera
+// failures (widgets check it where useful).
+func (androidCameraHost) Error() string {
+	c := C.meui_cam_error()
+	defer C.free(unsafe.Pointer(c))
+	return C.GoString(c)
 }
 
 func (androidCameraHost) Stop() error {
