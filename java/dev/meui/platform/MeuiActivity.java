@@ -1317,6 +1317,39 @@ public class MeuiActivity extends SDLActivity {
         });
     }
 
+    // choosePreviewSize picks a supported SurfaceTexture output size
+    // closest in aspect to (vw,vh), preferring sizes that cover the
+    // view. Null when no map is available (caller falls back to the
+    // raw view size).
+    private static android.util.Size choosePreviewSize(Activity a, int vw, int vh) {
+        try {
+            android.hardware.camera2.CameraManager mgr =
+                    (android.hardware.camera2.CameraManager) a.getSystemService(Context.CAMERA_SERVICE);
+            if (mgr == null || sCamDevice == null) return null;
+            android.hardware.camera2.CameraCharacteristics ch =
+                    mgr.getCameraCharacteristics(sCamDevice.getId());
+            android.hardware.camera2.params.StreamConfigurationMap map =
+                    ch.get(android.hardware.camera2.CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
+            if (map == null) return null;
+            android.util.Size[] sizes = map.getOutputSizes(android.graphics.SurfaceTexture.class);
+            if (sizes == null || sizes.length == 0) return null;
+            double targetAspect = (double) vw / (double) vh;
+            android.util.Size best = null;
+            double bestErr = Double.MAX_VALUE;
+            for (android.util.Size sz : sizes) {
+                if (sz.getWidth() > 1920 || sz.getHeight() > 1920) continue;
+                double aspect = (double) sz.getWidth() / (double) sz.getHeight();
+                double err = Math.abs(aspect - targetAspect);
+                // Prefer covering the view: penalise undersized outputs.
+                if (sz.getWidth() < vw || sz.getHeight() < vh) err += 10.0;
+                if (err < bestErr) { bestErr = err; best = sz; }
+            }
+            return best;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     private static void camStartPreview() {
         final Activity a = mSingleton;
         final android.view.TextureView tv = sCamView;
@@ -1324,11 +1357,17 @@ public class MeuiActivity extends SDLActivity {
         if (!tv.isAvailable()) return;
         try {
             // The SurfaceTexture starts at the view's initial 1x1 size;
-            // size the buffer to the laid-out view or the session
-            // configures a 1x1 stream (black preview).
+            // size the buffer to a supported preview size nearest the
+            // view's aspect or the session configures a 1x1 stream
+            // (black preview).
             int vw = tv.getWidth(), vh = tv.getHeight();
             if (vw > 1 && vh > 1) {
-                tv.getSurfaceTexture().setDefaultBufferSize(vw, vh);
+                android.util.Size best = choosePreviewSize(a, vw, vh);
+                if (best != null) {
+                    tv.getSurfaceTexture().setDefaultBufferSize(best.getWidth(), best.getHeight());
+                } else {
+                    tv.getSurfaceTexture().setDefaultBufferSize(vw, vh);
+                }
             }
             android.view.Surface surf = new android.view.Surface(tv.getSurfaceTexture());
             final android.hardware.camera2.CaptureRequest.Builder builder =
